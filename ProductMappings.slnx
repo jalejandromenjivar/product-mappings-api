@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="ProductMappings.Api/ProductMappings.Api.csproj" Id="67e82879-6b0d-4d25-86e7-67eba14249ac" />
+  <Project Path="ProductMappings.Application/ProductMappings.Application.csproj" Id="91892c7b-2dfd-4031-b2c6-4247653dfda5" />
+  <Project Path="ProductMappings.Domain/ProductMappings.Domain.csproj" />
+  <Project Path="ProductMappings.Infrastructure/ProductMappings.Infrastructure.csproj" Id="7380d60a-8039-4b50-a814-ee1a66d06cf9" />
+  <Project Path="ProductMappings.Tests/ProductMappings.Tests.csproj" Id="6a3505fd-8b02-4a07-9faa-2d28baeae7c2" />
+</Solution>
