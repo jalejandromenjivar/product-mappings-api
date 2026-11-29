@@ -1,11 +1,28 @@
-@ProductMappings.Api_HostAddress = http://localhost:5258
+@baseUrl = http://localhost:5258
 
-GET {{ProductMappings.Api_HostAddress}}/todos/
-Accept: application/json
+### Create mapping
+POST {{baseUrl}}/api/v1/product-mappings
+Content-Type: application/json
 
-###
+{
+  "storeId": "STORE-1",
+  "provider": "UberEats",
+  "externalItemId": "UE-NEW-1",
+  "posProductId": "P-100"
+}
 
-GET {{ProductMappings.Api_HostAddress}}/todos/1
-Accept: application/json
+### Get mapping
+GET {{baseUrl}}/api/v1/product-mappings/1
 
-###
+### List mappings
+GET {{baseUrl}}/api/v1/product-mappings?storeId=STORE-1&provider=UberEats&page=1&pageSize=20
+
+### Resolve order codes
+POST {{baseUrl}}/api/v1/product-mappings/resolve
+Content-Type: application/json
+
+{
+  "storeId": "STORE-1",
+  "provider": "UberEats",
+  "externalItemIds": ["UE-1001", "UE-2002", "UE-OLD-9"]
+}

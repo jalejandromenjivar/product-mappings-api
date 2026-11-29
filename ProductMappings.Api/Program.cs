@@ -1,48 +1,71 @@
-using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.EntityFrameworkCore;
 using System.Text.Json.Serialization;
+using ProductMappings.Api;
+using ProductMappings.Application;
+using ProductMappings.Domain;
+using ProductMappings.Infrastructure;
 
 var builder = WebApplication.CreateSlimBuilder(args);
 
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
-    options.SerializerOptions.TypeInfoResolverChain.Insert(0, AppJsonSerializerContext.Default);
+    options.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
 });
 
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-builder.Services.AddOpenApi();
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
+builder.Services.AddProblemDetails();
+
+var connectionString = builder.Configuration.GetConnectionString("MappingsDatabase")
+    ?? "Data Source=productmappings.db";
+builder.Services.AddInfrastructure(connectionString);
 
 var app = builder.Build();
+app.UseExceptionHandler();
 
-if (app.Environment.IsDevelopment())
+using (var scope = app.Services.CreateScope())
 {
-    app.MapOpenApi();
+    var db = scope.ServiceProvider.GetRequiredService<MappingsDbContext>();
+    db.Database.Migrate();
 }
 
-Todo[] sampleTodos =
-[
-    new(1, "Walk the dog"),
-    new(2, "Do the dishes", DateOnly.FromDateTime(DateTime.Now)),
-    new(3, "Do the laundry", DateOnly.FromDateTime(DateTime.Now.AddDays(1))),
-    new(4, "Clean the bathroom"),
-    new(5, "Clean the car", DateOnly.FromDateTime(DateTime.Now.AddDays(2)))
-];
+var api = app.MapGroup("/api/v1/product-mappings");
 
-var todosApi = app.MapGroup("/todos");
-todosApi.MapGet("/", () => sampleTodos)
-        .WithName("GetTodos");
+api.MapPost("", async (CreateMappingRequest request, MappingService service, CancellationToken cancellationToken) =>
+{
+    var mapping = await service.CreateAsync(request, cancellationToken);
+    return Results.Created($"/api/v1/product-mappings/{mapping.Id}", mapping);
+});
 
-todosApi.MapGet("/{id}", Results<Ok<Todo>, NotFound> (int id) =>
-    sampleTodos.FirstOrDefault(a => a.Id == id) is { } todo
-        ? TypedResults.Ok(todo)
-        : TypedResults.NotFound())
-    .WithName("GetTodoById");
+api.MapGet("/{id:int}", async (int id, MappingService service, CancellationToken cancellationToken) =>
+{
+    var mapping = await service.GetByIdAsync(id, cancellationToken);
+    return Results.Ok(mapping);
+});
+
+api.MapGet("", async (string? storeId, string? provider, int page, int pageSize, MappingService service, CancellationToken cancellationToken) =>
+{
+    page = page == 0 ? 1 : page;
+    pageSize = pageSize == 0 ? 20 : pageSize;
+
+    Provider? parsedProvider = null;
+    if (!string.IsNullOrWhiteSpace(provider))
+    {
+        if (!Enum.TryParse<Provider>(provider, false, out var value))
+            throw ApiExceptions.Validation("provider must be UberEats, DoorDash or Grubhub.");
+        parsedProvider = value;
+    }
+
+    var mappings = await service.GetPagedAsync(storeId, parsedProvider, page, pageSize, cancellationToken);
+    return Results.Ok(mappings);
+});
+
+api.MapPost("/resolve", async (ResolveRequest request, MappingService service, CancellationToken cancellationToken) =>
+{
+    var result = await service.ResolveAsync(request, cancellationToken);
+    return Results.Ok(result);
+});
 
 app.Run();
 
-public record Todo(int Id, string? Title, DateOnly? DueBy = null, bool IsComplete = false);
-
-[JsonSerializable(typeof(Todo[]))]
-internal partial class AppJsonSerializerContext : JsonSerializerContext
-{
-
-}
+public partial class Program;
