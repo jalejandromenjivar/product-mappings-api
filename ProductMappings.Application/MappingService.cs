@@ -6,25 +6,29 @@ public sealed class MappingService(IProductMappingRepository mappings, IPosProdu
 {
     public async Task<MappingResponse> CreateAsync(CreateMappingRequest request, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(request.StoreId)) throw ApiExceptions.Validation("storeId is required.");
-        if (request.Provider is null || !Enum.IsDefined(request.Provider.Value)) throw ApiExceptions.Validation("provider is required and must be UberEats, DoorDash or Grubhub.");
-        if (string.IsNullOrWhiteSpace(request.ExternalItemId)) throw ApiExceptions.Validation("externalItemId is required.");
-        if (request.ExternalItemId.Length > 100) throw ApiExceptions.Validation("externalItemId has a maximum of 100 characters.");
-        if (string.IsNullOrWhiteSpace(request.PosProductId)) throw ApiExceptions.Validation("posProductId is required.");
+        var storeId = request.StoreId?.Trim() ?? string.Empty;
+        var externalItemId = request.ExternalItemId?.Trim() ?? string.Empty;
+        var posProductId = request.PosProductId?.Trim() ?? string.Empty;
 
-        var posProduct = await posProducts.GetByIdAsync(request.PosProductId, cancellationToken);
+        if (string.IsNullOrWhiteSpace(storeId)) throw ApiExceptions.Validation("storeId is required.");
+        if (request.Provider is null || !Enum.IsDefined(request.Provider.Value)) throw ApiExceptions.Validation("provider is required and must be UberEats, DoorDash or Grubhub.");
+        if (string.IsNullOrWhiteSpace(externalItemId)) throw ApiExceptions.Validation("externalItemId is required.");
+        if (externalItemId.Length > 100) throw ApiExceptions.Validation("externalItemId has a maximum of 100 characters.");
+        if (string.IsNullOrWhiteSpace(posProductId)) throw ApiExceptions.Validation("posProductId is required.");
+
+        var posProduct = await posProducts.GetByIdAsync(posProductId, cancellationToken);
         if (posProduct is null) throw ApiExceptions.PosProductNotFound();
         if (!posProduct.IsActive) throw ApiExceptions.PosProductInactive();
 
-        if (await mappings.ExistsAsync(request.StoreId, request.Provider.Value, request.ExternalItemId, cancellationToken))
+        if (await mappings.ExistsAsync(storeId, request.Provider.Value, externalItemId, cancellationToken))
             throw ApiExceptions.DuplicateMapping();
 
         var mapping = new ProductMapping
         {
-            StoreId = request.StoreId.Trim(),
+            StoreId = storeId,
             Provider = request.Provider.Value,
-            ExternalItemId = request.ExternalItemId.Trim(),
-            PosProductId = request.PosProductId.Trim(),
+            ExternalItemId = externalItemId,
+            PosProductId = posProductId,
             CreatedAtUtc = DateTime.UtcNow
         };
 
@@ -40,12 +44,27 @@ public sealed class MappingService(IProductMappingRepository mappings, IPosProdu
         return mapping is null ? null : ToResponse(mapping);
     }
 
-    public async Task<MappingListResponse> GetPagedAsync(string? storeId, Provider? provider, int page, int pageSize, CancellationToken cancellationToken = default)
+    public async Task<MappingListResponse> GetPagedAsync(string? storeId, string? provider, int page, int pageSize, CancellationToken cancellationToken = default)
     {
         if (page < 1) throw ApiExceptions.Validation("page must be at least 1.");
         if (pageSize < 1 || pageSize > 100) throw ApiExceptions.Validation("pageSize must be between 1 and 100.");
 
-        var result = await mappings.GetPagedAsync(storeId, provider, page, pageSize, cancellationToken);
+        Provider? parsedProvider = null;
+        if (!string.IsNullOrWhiteSpace(provider))
+        {
+            if (!int.TryParse(provider.Trim(), out _) &&
+                Enum.TryParse<Provider>(provider.Trim(), false, out var value) &&
+                Enum.IsDefined(value))
+            {
+                parsedProvider = value;
+            }
+            else
+            {
+                throw ApiExceptions.Validation("provider must be UberEats, DoorDash or Grubhub.");
+            }
+        }
+
+        var result = await mappings.GetPagedAsync(storeId, parsedProvider, page, pageSize, cancellationToken);
         return new MappingListResponse(result.Items.Select(ToResponse).ToArray(), result.Total);
     }
 

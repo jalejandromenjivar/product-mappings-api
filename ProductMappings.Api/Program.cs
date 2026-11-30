@@ -47,15 +47,7 @@ api.MapGet("/{id:int}", async (int id, MappingService service, CancellationToken
 
 api.MapGet("", async (string? storeId, string? provider, MappingService service, CancellationToken cancellationToken, int page = 1, int pageSize = 20) =>
 {
-    Provider? parsedProvider = null;
-    if (!string.IsNullOrWhiteSpace(provider))
-    {
-        if (!Enum.TryParse<Provider>(provider, false, out var value) || !Enum.IsDefined(value))
-            throw ApiExceptions.Validation("provider must be UberEats, DoorDash or Grubhub.");
-        parsedProvider = value;
-    }
-
-    var mappings = await service.GetPagedAsync(storeId, parsedProvider, page, pageSize, cancellationToken);
+    var mappings = await service.GetPagedAsync(storeId, provider, page, pageSize, cancellationToken);
     return Results.Ok(mappings);
 });
 

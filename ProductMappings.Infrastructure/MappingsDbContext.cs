@@ -32,7 +32,11 @@ public sealed class MappingsDbContext(DbContextOptions<MappingsDbContext> option
         mapping.Property(x => x.ExternalItemId).HasMaxLength(100).IsRequired();
         mapping.Property(x => x.PosProductId).HasMaxLength(100).IsRequired();
         mapping.Property(x => x.Provider).HasConversion<string>().HasMaxLength(20).IsRequired();
-        mapping.Property(x => x.CreatedAtUtc).IsRequired();
+        mapping.Property(x => x.CreatedAtUtc)
+            .HasConversion(new ValueConverter<DateTime, DateTime>(
+                value => value,
+                value => DateTime.SpecifyKind(value, DateTimeKind.Utc)))
+            .IsRequired();
         mapping.HasIndex(x => new { x.StoreId, x.Provider, x.ExternalItemId }).IsUnique();
 
         mapping.HasData(new

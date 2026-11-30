@@ -5,7 +5,6 @@ API .NET 10 que crea y consulta mapeos entre códigos de plataformas de delivery
 ## Ejecutar
 
 ```powershell
-cd C:\Users\jalej\source\repos\ProductMappings
 dotnet build ProductMappings.slnx
 dotnet run --project ProductMappings.Api
 ```

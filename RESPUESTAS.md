@@ -2,7 +2,7 @@
 
 ## Revisión del endpoint
 
-1. **SQL injection:** `PosProductId` se concatena en `FromSqlRaw`; un valor malicioso podría alterar o consultar datos. Se corrige usando LINQ sobre entidades o consultas parametrizadas, como `FindAsync` en `PosProductRepository`.
+1. **SQL injection y operaciones síncronas:** `PosProductId` se concatena en `FromSqlRaw`; un valor malicioso podría alterar o consultar datos. Se corrige usando LINQ sobre entidades o consultas parametrizadas, como `GetByIdAsync` en `PosProductRepository`. Además, el handler es `async` pero ejecuta `.FirstOrDefault()`, `.Any()` y `.SaveChanges()` de forma síncrona; debe usar sus equivalentes asíncronos para evitar bloquear hilos.
 2. **Regla 6 no garantizada:** comprobar duplicados y guardar no es una operación única; dos solicitudes pueden pasar ambos. Se corrige con un índice único compuesto y `DbUpdateException` traducido a 409, como en `MappingsDbContext` y `ProductMappingRepository`.
 3. **Respuestas incorrectas y datos ocultos:** devuelve 200 para producto inexistente y captura todas las excepciones devolviendo 200 vacío. Se usan 422/404/409/400 explícitos y un `IExceptionHandler` con formato uniforme en `ApiExceptionHandler.cs`.
 4. **Duplicado global:** `Any` solo usa `ExternalItemId`, ignorando tienda y plataforma. El índice único usa `StoreId + Provider + ExternalItemId`.
@@ -14,15 +14,15 @@ La implementación ya resuelve lo anterior principalmente en `MappingsDbContext.
 
 ## Bug reportado
 
-Primero revisaría el log de `resolve` correlacionando tienda, plataforma y hora exacta con las filas visibles del portal. Después comprobaría los filtros de consulta por `STORE-7`, `UberEats` y el `externalItemId`, la ausencia de un mapeo real en SQLite y la condición activa del producto POS.
+Primero revisaría el log de `resolve` correlacionando tienda, plataforma y hora exacta con las filas visibles del portal. Después comprobaría los filtros de consulta por `STORE-7`, `UberEats` y el `externalItemId`, la ausencia de un mapeo real en la base de datos de producción y la condición activa del producto POS.
 
-Causas posibles: diferencia de mayúsculas o espacios en el código externo; consultaré si el portal guarda el valor exacto y compararlo byte a byte. Una plataforma o tienda incorrecta; revisaré los valores de `StoreId` y `Provider` junto al request. Un producto POS desactivado o eliminado; revisaré `PosProducts` por `PosProductId` y su estado. En cada caso usaría logs y una consulta directa a SQLite para confirmar o descartar.
+Causas posibles: diferencia de mayúsculas o espacios en el código externo; consultaría si el portal guarda el valor exacto y lo compararía byte a byte. Una plataforma o tienda incorrecta; revisaría los valores de `StoreId` y `Provider` junto al request. Un cambio reciente de `externalItemId` en el menú de Uber Eats el lunes o un desfase de caché/réplica entre el portal y la API; contrastaría los identificadores y las marcas de tiempo en ambas fuentes. En cada caso usaría logs y una consulta directa a la base de datos para confirmar o descartar.
 
 Lo corregiría normalizando solo espacios y conservando el identificador original, y agregaría validaciones e índices que hagan visibles inconsistencias. Evitaría recurrencias con pruebas de integración para cada combinación tienda/plataforma, métricas de códigos `NOT_MAPPED`, y alertas sobre diferencias entre lo creado y lo resuelto.
 
 # Parte 3: Preguntas cortas
 
-1. **Referencias:** Domain no referencia a nadie y contiene entidades y enums; Application referencia Domain e define casos de uso; Infrastructure referencia Application/Domain para EF Core y repositorios; Api referencia Application/Infrastructure para composición. Si Domain referenciara EF Core, la capa de negocio dependería de SQL Server/SQLite y perdería independencia, dificultando pruebas y cambios de persistencia.
+1. **Referencias:** Domain no referencia a nadie y contiene entidades y enums; Application referencia Domain y define casos de uso; Infrastructure referencia Application/Domain para EF Core y repositorios; Api referencia Application/Infrastructure para composición. Si Domain referenciara EF Core, la capa de negocio dependería de SQL Server/SQLite y perdería independencia, dificultando pruebas y cambios de persistencia.
 
 2. **Existencia y estado:** se valida en `MappingService`, antes de guardar, consultando `IPosProductRepository`. Es una regla de negocio y necesita datos compartidos, por lo que no pertenece al controlador. En cambio, `externalItemId` obligatorio y su longitud son validaciones de forma de la entrada; se pueden validar antes de consultar datos y corresponden a `VALIDATION_ERROR`.
 

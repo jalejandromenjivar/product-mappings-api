@@ -22,7 +22,8 @@ public sealed class ApiExceptionHandler : IExceptionHandler
             return true;
         }
 
-        return false;
+        await WriteErrorAsync(httpContext, StatusCodes.Status500InternalServerError, "INTERNAL_ERROR", "An unexpected error occurred.", cancellationToken);
+        return true;
     }
 
     private static async Task WriteErrorAsync(HttpContext context, int statusCode, string errorCode, string message, CancellationToken cancellationToken)

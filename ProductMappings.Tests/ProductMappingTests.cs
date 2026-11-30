@@ -5,6 +5,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using ProductMappings.Api;
 using ProductMappings.Application;
 using ProductMappings.Domain;
 using ProductMappings.Infrastructure;
@@ -29,7 +30,7 @@ public sealed class MappingServiceTests
         var service = new MappingService(mappings, new FakePosProductRepository());
 
         var exception = await Assert.ThrowsAsync<ApiException>(() => service.CreateAsync(new CreateMappingRequest(
-            "STORE-1", Provider.UberEats, "UE-1001", "P-100")));
+            " STORE-1 ", Provider.UberEats, " UE-1001 ", " P-100 ")));
 
         Assert.Equal("DUPLICATE_MAPPING", exception.ErrorCode);
         Assert.Equal(409, exception.StatusCode);
@@ -45,6 +46,21 @@ public sealed class MappingServiceTests
 
         Assert.Equal("POS_PRODUCT_INACTIVE", exception.ErrorCode);
         Assert.Equal(422, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task CreateTrimsIdentifiersBeforeRepositoryCallsAndPersistence()
+    {
+        var mappings = new FakeMappingRepository();
+        var service = new MappingService(mappings, new FakePosProductRepository());
+
+        var result = await service.CreateAsync(new CreateMappingRequest(
+            " TRIM-STORE ", Provider.DoorDash, " DD-TRIM-1 ", " P-100 "));
+
+        Assert.Equal("TRIM-STORE", result.StoreId);
+        Assert.Equal("DD-TRIM-1", result.ExternalItemId);
+        Assert.Equal("P-100", result.PosProductId);
+        Assert.Equal("TRIM-STORE", Assert.Single(mappings.Mappings).StoreId);
     }
 
     [Fact]
@@ -74,6 +90,38 @@ public sealed class MappingServiceTests
 
         Assert.Equal("VALIDATION_ERROR", exception.ErrorCode);
         Assert.Equal(400, exception.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData(" 0 ")]
+    [InlineData("99")]
+    public async Task GetPagedRejectsNumericProvider(string provider)
+    {
+        var service = new MappingService(new FakeMappingRepository(), new FakePosProductRepository());
+
+        var exception = await Assert.ThrowsAsync<ApiException>(() =>
+            service.GetPagedAsync(null, provider, 1, 20));
+
+        Assert.Equal("VALIDATION_ERROR", exception.ErrorCode);
+        Assert.Equal(400, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task UnhandledExceptionsReturnUniformInternalError()
+    {
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        context.Response.Body = new MemoryStream();
+
+        var handled = await new ApiExceptionHandler().TryHandleAsync(
+            context, new InvalidOperationException(), CancellationToken.None);
+
+        Assert.True(handled);
+        Assert.Equal(500, context.Response.StatusCode);
+        context.Response.Body.Position = 0;
+        using var document = await System.Text.Json.JsonDocument.ParseAsync(context.Response.Body);
+        Assert.Equal("INTERNAL_ERROR", document.RootElement.GetProperty("errorCode").GetString());
+        Assert.Equal("An unexpected error occurred.", document.RootElement.GetProperty("message").GetString());
     }
 
     [Fact]
@@ -251,6 +299,17 @@ public sealed class ProductMappingsApiTests : IClassFixture<ProductMappingsWebAp
         await AssertApiError(response, System.Net.HttpStatusCode.BadRequest, "VALIDATION_ERROR");
     }
 
+    [Theory]
+    [InlineData("0")]
+    [InlineData("99")]
+    public async Task ListRejectsNumericProvider(string provider)
+    {
+        var client = _factory.CreateClient();
+        using var response = await client.GetAsync($"/api/v1/product-mappings?provider={provider}");
+
+        await AssertApiError(response, System.Net.HttpStatusCode.BadRequest, "VALIDATION_ERROR");
+    }
+
     [Fact]
     public async Task GetMissingMappingReturnsJsonNotFound()
     {
@@ -296,7 +355,10 @@ public sealed class ProductMappingsApiTests : IClassFixture<ProductMappingsWebAp
 
         using var getResponse = await client.GetAsync($"/api/v1/product-mappings/{created.Id}");
         Assert.Equal(System.Net.HttpStatusCode.OK, getResponse.StatusCode);
-        var fetched = await getResponse.Content.ReadFromJsonAsync<MappingResponse>(jsonOptions);
+        var getContent = await getResponse.Content.ReadAsStringAsync();
+        using var fetchedDocument = System.Text.Json.JsonDocument.Parse(getContent);
+        Assert.EndsWith("Z", fetchedDocument.RootElement.GetProperty("createdAtUtc").GetString());
+        var fetched = System.Text.Json.JsonSerializer.Deserialize<MappingResponse>(getContent, jsonOptions);
         Assert.NotNull(fetched);
         Assert.Equal(created.Id, fetched.Id);
 
