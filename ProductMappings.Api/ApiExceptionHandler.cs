@@ -4,6 +4,8 @@ using ProductMappings.Application;
 
 namespace ProductMappings.Api;
 
+public sealed record ApiErrorResponse(string ErrorCode, string Message);
+
 public sealed class ApiExceptionHandler : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
@@ -27,6 +29,6 @@ public sealed class ApiExceptionHandler : IExceptionHandler
     {
         context.Response.StatusCode = statusCode;
         context.Response.ContentType = "application/json";
-        await context.Response.WriteAsJsonAsync(new { errorCode, message }, cancellationToken);
+        await context.Response.WriteAsJsonAsync(new ApiErrorResponse(errorCode, message), cancellationToken);
     }
 }

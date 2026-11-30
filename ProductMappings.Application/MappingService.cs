@@ -7,7 +7,7 @@ public sealed class MappingService(IProductMappingRepository mappings, IPosProdu
     public async Task<MappingResponse> CreateAsync(CreateMappingRequest request, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(request.StoreId)) throw ApiExceptions.Validation("storeId is required.");
-        if (request.Provider is null) throw ApiExceptions.Validation("provider is required and must be UberEats, DoorDash or Grubhub.");
+        if (request.Provider is null || !Enum.IsDefined(request.Provider.Value)) throw ApiExceptions.Validation("provider is required and must be UberEats, DoorDash or Grubhub.");
         if (string.IsNullOrWhiteSpace(request.ExternalItemId)) throw ApiExceptions.Validation("externalItemId is required.");
         if (request.ExternalItemId.Length > 100) throw ApiExceptions.Validation("externalItemId has a maximum of 100 characters.");
         if (string.IsNullOrWhiteSpace(request.PosProductId)) throw ApiExceptions.Validation("posProductId is required.");
@@ -34,11 +34,10 @@ public sealed class MappingService(IProductMappingRepository mappings, IPosProdu
         return ToResponse(mapping);
     }
 
-    public async Task<MappingResponse> GetByIdAsync(int id, CancellationToken cancellationToken = default)
+    public async Task<MappingResponse?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
     {
-        var mapping = await mappings.GetByIdAsync(id, cancellationToken)
-            ?? throw ApiExceptions.MappingNotFound();
-        return ToResponse(mapping);
+        var mapping = await mappings.GetByIdAsync(id, cancellationToken);
+        return mapping is null ? null : ToResponse(mapping);
     }
 
     public async Task<MappingListResponse> GetPagedAsync(string? storeId, Provider? provider, int page, int pageSize, CancellationToken cancellationToken = default)
@@ -53,7 +52,7 @@ public sealed class MappingService(IProductMappingRepository mappings, IPosProdu
     public async Task<ResolveResponse> ResolveAsync(ResolveRequest request, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(request.StoreId)) throw ApiExceptions.Validation("storeId is required.");
-        if (request.Provider is null) throw ApiExceptions.Validation("provider is required and must be UberEats, DoorDash or Grubhub.");
+        if (request.Provider is null || !Enum.IsDefined(request.Provider.Value)) throw ApiExceptions.Validation("provider is required and must be UberEats, DoorDash or Grubhub.");
         if (request.ExternalItemIds is null || request.ExternalItemIds.Length == 0)
             throw ApiExceptions.Validation("externalItemIds must contain at least one item.");
 

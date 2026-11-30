@@ -48,6 +48,47 @@ public sealed class MappingServiceTests
     }
 
     [Fact]
+    public async Task CreateStoresUtcTimestamp()
+    {
+        var mappings = new FakeMappingRepository();
+        var service = new MappingService(mappings, new FakePosProductRepository());
+
+        var result = await service.CreateAsync(new CreateMappingRequest(
+            "UTC-STORE", Provider.DoorDash, "DD-UTC-1", "P-100"));
+
+        Assert.Equal(DateTimeKind.Utc, result.CreatedAtUtc.Kind);
+        Assert.InRange(result.CreatedAtUtc, DateTime.UtcNow.AddMinutes(-1), DateTime.UtcNow.AddMinutes(1));
+    }
+
+    [Theory]
+    [InlineData(0, 20)]
+    [InlineData(-1, 20)]
+    [InlineData(1, 0)]
+    [InlineData(1, 101)]
+    public async Task GetPagedRejectsInvalidPagination(int page, int pageSize)
+    {
+        var service = new MappingService(new FakeMappingRepository(), new FakePosProductRepository());
+
+        var exception = await Assert.ThrowsAsync<ApiException>(() =>
+            service.GetPagedAsync(null, null, page, pageSize));
+
+        Assert.Equal("VALIDATION_ERROR", exception.ErrorCode);
+        Assert.Equal(400, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task ResolveRejectsEmptyExternalItemIds()
+    {
+        var service = new MappingService(new FakeMappingRepository(), new FakePosProductRepository());
+
+        var exception = await Assert.ThrowsAsync<ApiException>(() =>
+            service.ResolveAsync(new ResolveRequest("STORE-1", Provider.UberEats, [])));
+
+        Assert.Equal("VALIDATION_ERROR", exception.ErrorCode);
+        Assert.Equal(400, exception.StatusCode);
+    }
+
+    [Fact]
     public async Task ResolveReturnsResolvedAndMissingItems()
     {
         var mappings = new FakeMappingRepository();
@@ -146,6 +187,137 @@ public sealed class ProductMappingsApiTests : IClassFixture<ProductMappingsWebAp
 
         Assert.Equal(System.Net.HttpStatusCode.Created, response.StatusCode);
         Assert.NotNull(response.Headers.Location);
+    }
+
+    [Theory]
+    [InlineData("P-999", "POS_PRODUCT_NOT_FOUND")]
+    [InlineData("P-104", "POS_PRODUCT_INACTIVE")]
+    public async Task CreateReturnsDocumentedPosProductErrors(string posProductId, string expectedErrorCode)
+    {
+        var client = _factory.CreateClient();
+        using var response = await client.PostAsJsonAsync("/api/v1/product-mappings", new
+        {
+            storeId = "ERROR-STORE",
+            provider = "UberEats",
+            externalItemId = $"UE-{expectedErrorCode}",
+            posProductId
+        });
+
+        await AssertApiError(response, System.Net.HttpStatusCode.UnprocessableEntity, expectedErrorCode);
+    }
+
+    [Fact]
+    public async Task DuplicateMappingReturnsDocumentedError()
+    {
+        var client = _factory.CreateClient();
+        var request = new
+        {
+            storeId = "DUPLICATE-ERROR-STORE",
+            provider = "DoorDash",
+            externalItemId = "DD-DUPLICATE-ERROR",
+            posProductId = "P-100"
+        };
+
+        using var firstResponse = await client.PostAsJsonAsync("/api/v1/product-mappings", request);
+        Assert.Equal(System.Net.HttpStatusCode.Created, firstResponse.StatusCode);
+
+        using var duplicateResponse = await client.PostAsJsonAsync("/api/v1/product-mappings", request);
+        await AssertApiError(duplicateResponse, System.Net.HttpStatusCode.Conflict, "DUPLICATE_MAPPING");
+    }
+
+    [Fact]
+    public async Task InvalidProviderReturnsDocumentedValidationError()
+    {
+        var client = _factory.CreateClient();
+        using var response = await client.PostAsJsonAsync("/api/v1/product-mappings", new
+        {
+            storeId = "INVALID-PROVIDER-STORE",
+            provider = 99,
+            externalItemId = "UE-INVALID-PROVIDER",
+            posProductId = "P-100"
+        });
+
+        await AssertApiError(response, System.Net.HttpStatusCode.BadRequest, "VALIDATION_ERROR");
+    }
+
+    [Theory]
+    [InlineData("?page=0&pageSize=20")]
+    [InlineData("?page=1&pageSize=0")]
+    public async Task ListRejectsExplicitZeroPagination(string query)
+    {
+        var client = _factory.CreateClient();
+        using var response = await client.GetAsync($"/api/v1/product-mappings{query}");
+
+        await AssertApiError(response, System.Net.HttpStatusCode.BadRequest, "VALIDATION_ERROR");
+    }
+
+    [Fact]
+    public async Task GetMissingMappingReturnsJsonNotFound()
+    {
+        var client = _factory.CreateClient();
+
+        using var response = await client.GetAsync("/api/v1/product-mappings/999");
+
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, response.StatusCode);
+        using var document = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("MAPPING_NOT_FOUND", document.RootElement.GetProperty("errorCode").GetString());
+        Assert.Equal("El id no existe", document.RootElement.GetProperty("message").GetString());
+    }
+
+    private static async Task AssertApiError(HttpResponseMessage response, System.Net.HttpStatusCode expectedStatus, string expectedErrorCode)
+    {
+        Assert.Equal(expectedStatus, response.StatusCode);
+        using var document = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(expectedErrorCode, document.RootElement.GetProperty("errorCode").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(document.RootElement.GetProperty("message").GetString()));
+    }
+
+    [Fact]
+    public async Task AllFourEndpointsWorkTogether()
+    {
+        var client = _factory.CreateClient();
+        var jsonOptions = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        jsonOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+        const string storeId = "STORE-API-ALL";
+        const string externalItemId = "UE-API-ALL";
+
+        using var createResponse = await client.PostAsJsonAsync("/api/v1/product-mappings", new
+        {
+            storeId,
+            provider = "UberEats",
+            externalItemId,
+            posProductId = "P-100"
+        });
+
+        Assert.Equal(System.Net.HttpStatusCode.Created, createResponse.StatusCode);
+        var created = await createResponse.Content.ReadFromJsonAsync<MappingResponse>(jsonOptions);
+        Assert.NotNull(created);
+        Assert.Equal(storeId, created.StoreId);
+
+        using var getResponse = await client.GetAsync($"/api/v1/product-mappings/{created.Id}");
+        Assert.Equal(System.Net.HttpStatusCode.OK, getResponse.StatusCode);
+        var fetched = await getResponse.Content.ReadFromJsonAsync<MappingResponse>(jsonOptions);
+        Assert.NotNull(fetched);
+        Assert.Equal(created.Id, fetched.Id);
+
+        using var listResponse = await client.GetAsync($"/api/v1/product-mappings?storeId={storeId}&provider=UberEats");
+        Assert.Equal(System.Net.HttpStatusCode.OK, listResponse.StatusCode);
+        var list = await listResponse.Content.ReadFromJsonAsync<MappingListResponse>(jsonOptions);
+        Assert.NotNull(list);
+        Assert.Equal(1, list.Total);
+        Assert.Single(list.Items);
+
+        using var resolveResponse = await client.PostAsJsonAsync("/api/v1/product-mappings/resolve", new
+        {
+            storeId,
+            provider = "UberEats",
+            externalItemIds = new[] { externalItemId }
+        });
+        Assert.Equal(System.Net.HttpStatusCode.OK, resolveResponse.StatusCode);
+        var resolved = await resolveResponse.Content.ReadFromJsonAsync<ResolveResponse>(jsonOptions);
+        Assert.NotNull(resolved);
+        Assert.Single(resolved.Resolved);
+        Assert.Equal("P-100", resolved.Resolved[0].PosProductId);
     }
 }
 

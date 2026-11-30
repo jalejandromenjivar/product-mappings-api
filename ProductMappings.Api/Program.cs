@@ -10,7 +10,7 @@ var builder = WebApplication.CreateSlimBuilder(args);
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
     options.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
-    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
 });
 
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
@@ -40,18 +40,17 @@ api.MapPost("", async (CreateMappingRequest request, MappingService service, Can
 api.MapGet("/{id:int}", async (int id, MappingService service, CancellationToken cancellationToken) =>
 {
     var mapping = await service.GetByIdAsync(id, cancellationToken);
-    return Results.Ok(mapping);
+    return mapping is null
+        ? Results.NotFound(new ApiErrorResponse("MAPPING_NOT_FOUND", "El id no existe"))
+        : Results.Ok(mapping);
 });
 
-api.MapGet("", async (string? storeId, string? provider, int page, int pageSize, MappingService service, CancellationToken cancellationToken) =>
+api.MapGet("", async (string? storeId, string? provider, MappingService service, CancellationToken cancellationToken, int page = 1, int pageSize = 20) =>
 {
-    page = page == 0 ? 1 : page;
-    pageSize = pageSize == 0 ? 20 : pageSize;
-
     Provider? parsedProvider = null;
     if (!string.IsNullOrWhiteSpace(provider))
     {
-        if (!Enum.TryParse<Provider>(provider, false, out var value))
+        if (!Enum.TryParse<Provider>(provider, false, out var value) || !Enum.IsDefined(value))
             throw ApiExceptions.Validation("provider must be UberEats, DoorDash or Grubhub.");
         parsedProvider = value;
     }

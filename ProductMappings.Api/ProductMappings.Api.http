@@ -26,3 +26,38 @@ Content-Type: application/json
   "provider": "UberEats",
   "externalItemIds": ["UE-1001", "UE-2002", "UE-OLD-9"]
 }
+
+### Resolve with inactive product
+POST {{baseUrl}}/api/v1/product-mappings/resolve
+Content-Type: application/json
+
+{
+  "storeId": "STORE-1",
+  "provider": "UberEats",
+  "externalItemIds": ["UE-OLD-9"]
+}
+
+### List - invalid pagination
+GET {{baseUrl}}/api/v1/product-mappings?page=0&pageSize=20
+
+### Create - inactive POS product
+POST {{baseUrl}}/api/v1/product-mappings
+Content-Type: application/json
+
+{
+  "storeId": "STORE-1",
+  "provider": "UberEats",
+  "externalItemId": "UE-INACTIVE-1",
+  "posProductId": "P-104"
+}
+
+### Create - POS product not found
+POST {{baseUrl}}/api/v1/product-mappings
+Content-Type: application/json
+
+{
+  "storeId": "STORE-1",
+  "provider": "UberEats",
+  "externalItemId": "UE-NOTFOUND-1",
+  "posProductId": "P-999"
+}
